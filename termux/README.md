@@ -32,7 +32,7 @@ bash termux/build_termux.sh   # ← 注意 bash 开头
 | 2 | clone Flutter SDK（stable），**把 `bin/cache/dart-sdk` 换成 Linux ARM64 版 Dart SDK**（官方自带的是 x64，Termux 跑不了） |
 | 3 | 下载 Android cmdline-tools，装 `platform-tools` / `platforms;android-35` / `build-tools;35.0.0` |
 | 4 | 写 `~/.gradle/init.gradle`、改 `distributionUrl`、给 Gradle 模板注入镜像、改 `gradlew` shebang 为 Termux bash |
-| 5 | `flutter pub get`（走 Pub 镜像） |
+| 5 | `flutter pub get`（走 Pub 镜像）→ `patch_pub_proguard.py` 修补 `flutter_inappwebview_android` 的 AGP 9 ProGuard 配置 |
 | 6 | `flutter build apk --release --split-per-abi`，产物复制到 `output/` |
 
 ## 三、镜像站（全部可用环境变量覆盖）

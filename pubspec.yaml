@@ -13,6 +13,10 @@ dependencies:
   # 支持 Range 断点续传 / 流式下载 / 主备线路切换
   dio: ^5.7.0
   # 静默 WebView 解析落地页的临时签名下载链接
+  # 注：6.1.5 解析到的 flutter_inappwebview_android 1.1.3 在 AGP 9 下用了
+  # 已废弃的 proguard-android.txt，CI / Termux 会在 pub get 后用
+  # .github/scripts/patch_pub_proguard.py 修补缓存配置；若升级到已修复的
+  # 插件版本，脚本会自动跳过。
   flutter_inappwebview: ^6.1.5
   # APK 落盘目录
   path_provider: ^2.1.4

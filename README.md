@@ -183,6 +183,7 @@ Workflow 关键点：
 | 强制用本次生成的 `gradle-wrapper.properties` | 版本号与同版本 Flutter 的 AGP 一定配套，避免仓库里预置的 8.9 与模板不匹配 |
 | `rm -rf test` | 删掉 `flutter create` 的计数器模板测试（引用 `material_ui`、缺 `flutter_test`，会刷 40+ error） |
 | 删掉模板默认 MainActivity | `flutter create` 按 `org.project_name` 生成 `com.xinfan.xinfan_store.MainActivity`，我们用的是 `com.xinfan.store` 包下那份 |
+| `flutter pub get` 后执行 `patch_pub_proguard.py` | 修补 `flutter_inappwebview_android 1.1.3` 在 AGP 9 下的 `proguard-android.txt` 报错 |
 | `flutter analyze lib`（`continue-on-error`） | 只分析业务代码，忽略 `withOpacity` 等弃用 info |
 | `flutter build apk --release --split-per-abi` | 产出 arm64-v8a / armeabi-v7a / x86_64 三个 APK |
 | `upload-artifact@v4` | 保留 30 天；打 `v*` 标签时再用 `action-gh-release` 发 Release |
@@ -201,7 +202,7 @@ CI 里不复制 `termux/init.gradle`，避免与 Flutter 模板的 `repositories
 
 ## 七、构建日志排坑（对应 Actions 报错截图）
 
-日志里其实有**两批**报错，别混在一起看：
+日志里前后出现过**三批**报错，别混在一起看：
 
 **① `44 issues found` + `Process completed with exit code 1`（analyze 步骤）**
 不是致命错误。全是 `flutter create` 生成的 `test/widget_test.dart`：它 import
@@ -231,6 +232,35 @@ Line 19:  jvmTarget = ...      → jvmTarget:String 弃用
 改用 `.github/scripts/patch_app_gradle.py` 只注入 4 处必要配置，模板自己的
 `plugins` / `android` / `kotlinOptions` / `compilerOptions` 一律不动。本地构建同理，
 见第四节。
+
+**③ `A problem occurred evaluating project ':flutter_inappwebview_android'`（第二轮构建失败）**
+修完模板问题后，构建走到「构建 release APK（按 ABI 分包）」才挂，位置在
+**Pub 缓存里第三方插件**的 build.gradle，不是我们自己的文件：
+
+```
+/home/runner/.pub-cache/hosted/pub.dev/
+  flutter_inappwebview_android-1.1.3/android/build.gradle  line: 44
+> `getDefaultProguardFile('proguard-android.txt')` is no longer supported
+  since it includes `-dontoptimize`, which prevents R8 from performing many
+  optimizations. Instead use `getDefaultProguardFile('proguard-android-optimize.txt')`
+```
+
+根因：`flutter_inappwebview: ^6.1.5` 解析到的 android 子插件 1.1.3 太老，
+Gradle 配置阶段评估这个子项目时 AGP 9 直接判错（AGP 8 只是警告）。跟业务代码、
+`app/build.gradle.kts`、NDK 都无关。
+
+→ 已修：`flutter pub get` **之后**、`flutter build apk` **之前**新增一步，执行
+`.github/scripts/patch_pub_proguard.py`。脚本扫描 Pub 缓存里所有插件的
+`android/build.gradle(.kts)`，把精确的 `proguard-android.txt` 替换成
+`proguard-android-optimize.txt`：
+
+- 不 fork 插件、不改 `pubspec.yaml`、不动业务代码
+- 幂等：新文件名不含旧文件名这个子串，重复跑不会二次替换
+- 通用：别的插件再犯同样错也一并修；插件升级修好后会自动跳过
+- CI 里用 `flutter pub cache path` 拿准确路径，Termux 脚本同样会调用
+
+> 想从根源上解掉，也可以把 `flutter_inappwebview` 升到已修复该行的新版本，
+> 补丁脚本会自动检测不到旧配置并跳过，两者不冲突。
 
 **其余一行都不用管**：`pyncode module is deprecated`、`actions/checkout@v4`
 Node.js 20 弃用警告、`git config --local ... extraheader` 的清理输出、

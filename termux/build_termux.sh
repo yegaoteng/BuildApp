@@ -267,6 +267,15 @@ log "5/6 flutter pub get（走 PUB_HOSTED_URL 镜像）"
 cd "$PROJECT_DIR"
 bash "$FLUTTER_DIR/bin/flutter" pub get
 
+# AGP 9 下 flutter_inappwebview_android 1.1.3 的 build.gradle 用了旧的
+# proguard-android.txt（含 -dontoptimize），评估子项目就会报错。pub get 之后
+# 立即修补 Pub 缓存里的插件配置，不 fork 插件、不改业务代码。
+if [ -f "$PROJECT_DIR/.github/scripts/patch_pub_proguard.py" ]; then
+    PUB_CACHE_PATH="$(bash "$FLUTTER_DIR/bin/flutter" pub cache path 2>/dev/null | tail -n 1)" || PUB_CACHE_PATH=""
+    log "修补插件 ProGuard 配置（PUB_CACHE=${PUB_CACHE_PATH:-自动探测}）"
+    python3 "$PROJECT_DIR/.github/scripts/patch_pub_proguard.py" "${PUB_CACHE_PATH:-}"
+fi
+
 log "6/6 构建 release APK"
 bash "$FLUTTER_DIR/bin/flutter" build apk --release --split-per-abi
 
