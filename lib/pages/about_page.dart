@@ -2,8 +2,10 @@ import 'package:flutter/material.dart';
 import 'package:package_info_plus/package_info_plus.dart';
 
 import '../services/api_service.dart';
+import '../services/settings_service.dart';
 import '../utils/browser.dart';
 import '../utils/format.dart';
+import 'settings_page.dart';
 
 class AboutPage extends StatefulWidget {
   const AboutPage({super.key});
@@ -24,7 +26,10 @@ class _AboutPageState extends State<AboutPage> {
     'MethodChannel 原生能力',
     'Android FileProvider 安装 APK',
     'PackageManager 读取包名',
+    '多线程分片 · 最大 32 线程',
     'GitHub 加速镜像中继下载',
+    '图标落盘缓存 · 大小自动探测',
+    'FPS 调节 · 弹性动效',
     'url_launcher 浏览器打开',
     'SharedPreferences 任务持久化',
     'Termux 构建 · Gradle 国内镜像',
@@ -97,6 +102,31 @@ class _AboutPageState extends State<AboutPage> {
     return Scaffold(
       appBar: AppBar(
         title: const Text('关于', style: TextStyle(fontWeight: FontWeight.w700)),
+        actions: [
+          IconButton(
+            onPressed: () => Navigator.of(context).push(
+              PageRouteBuilder<void>(
+                pageBuilder: (_, animation, __) => const SettingsPage(),
+                transitionsBuilder: (_, animation, __, child) {
+                  return FadeTransition(
+                    opacity: animation,
+                    child: ScaleTransition(
+                      scale: Tween<double>(begin: 0.94, end: 1.0).animate(
+                        CurvedAnimation(
+                            parent: animation, curve: Curves.easeOutCubic),
+                      ),
+                      child: child,
+                    ),
+                  );
+                },
+                transitionDuration: SettingsService().animate(320),
+              ),
+            ),
+            icon: const Icon(Icons.settings_outlined),
+            tooltip: '设置',
+          ),
+          const SizedBox(width: 4),
+        ],
       ),
       body: Center(
         child: SingleChildScrollView(
@@ -173,13 +203,6 @@ class _AboutPageState extends State<AboutPage> {
                           visualDensity: VisualDensity.compact,
                         ))
                     .toList(),
-              ),
-              const SizedBox(height: 24),
-              Text(
-                '数据来源：GitHub Raw（gh-proxy 加速）\n'
-                '接口不可达时自动使用随包内置列表',
-                textAlign: TextAlign.center,
-                style: TextStyle(fontSize: 11, color: cs.outline, height: 1.6),
               ),
               const SizedBox(height: 30),
               const Divider(height: 1),

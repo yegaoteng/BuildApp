@@ -3,9 +3,12 @@ import 'package:flutter/services.dart';
 
 import 'pages/main_shell.dart';
 import 'services/api_service.dart';
+import 'services/app_size_service.dart';
 import 'services/download_manager.dart';
+import 'services/icon_cache.dart';
 import 'services/landing_resolver.dart';
 import 'services/package_service.dart';
+import 'services/settings_service.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
@@ -20,9 +23,13 @@ Future<void> main() async {
     DeviceOrientation.portraitDown,
   ]);
 
-  // 读取已安装包名 + 自定义数据源 + 恢复历史下载任务（跨启动中继下载）
+  // 设置（FPS / 线程数）→ 大小探测缓存 → 已安装包名 → 历史下载任务
+  await SettingsService().init();
+  await AppSizeService().init();
   await ApiService().loadCustomUrl();
   await PackageService().refresh();
+  // 图标缓存目录预热，首次滚动到卡片时不必等目录创建
+  await IconCache().stats();
   await DownloadManager().restore();
 
   runApp(const XinfanStoreApp());

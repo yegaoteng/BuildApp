@@ -82,6 +82,12 @@
 | 已安装显示徽标 + 「打开」按包名启动 | `PackageService.getLaunchIntentForPackage` |
 | `version_url` 静默 WebView 解析签名链接 | `lib/services/landing_resolver.dart`（下载触发 / 跳转 / 页面内 a[href] 三重捕获） |
 | `open_url` 浏览器打开 | `lib/utils/browser.dart` |
+| 桌面图标与关于页图标同源 | `assets/icon.png` → 脚本生成 `res/mipmap-*` + adaptive icon |
+| 关于页顶部设置 | `settings_page.dart`：FPS / 下载线程 / 缓存管理 |
+| 多线程分片下载（1–32，默认 2） | `download_manager.dart`：按总大小切 N 片并发 Range，合并后安装 |
+| 应用大小自动探测链接 | `app_size_service.dart`：HEAD → `Range: bytes=0-0` → 持久化缓存 |
+| 应用图标落盘缓存 | `icon_cache.dart`：首次下载后写入私有目录，下次直接命中 |
+| 顶部分类 / 底部导航多种动效 | 淡入淡出、弹性放大、侧向滑入，按分类 / tab 轮换 |
 
 **已安装检测增强**：真实 JSON 没有 `package_name`。下载完成后原生侧用
 `getPackageArchiveInfo` 从 APK 读出包名，缓存到 SharedPreferences；之后再打开商店就能显示「已安装 / 打开」。也会按 `code` 在已安装包名里做模糊兜底匹配。想一启动就准确显示，直接在 JSON 里补 `package_name` 即可。
@@ -100,7 +106,7 @@ flutter create --org com.xinfan --project-name xinfan_store --platforms android 
 - `pubspec.yaml`、`lib/`、`assets/`、`gj.json` → 覆盖
 - `android/app/src/main/AndroidManifest.xml` → 覆盖
 - `android/app/src/main/kotlin/com/xinfan/store/MainActivity.kt` → 新增（删掉模板旧 MainActivity）
-- `android/app/src/main/res/xml/*.xml` → 新增
+- `android/app/src/main/res/xml/*.xml`、`res/mipmap-*/*.png`、`res/mipmap-anydpi-v26/*.xml`、`res/values/colors.xml` → 新增（**桌面图标**，与关于页 `assets/icon.png` 同源）
 - `android/gradle/wrapper/gradle-wrapper.properties`、`android/gradle.properties` → 覆盖（已是镜像站配置）
 - **`android/app/build.gradle.kts` 不要整文件覆盖** → 生成骨架后运行：
 
@@ -289,7 +295,56 @@ Node.js 20 弃用警告、`git config --local ... extraheader` 的清理输出�
 
 ---
 
-## 八、上线前注意
+## 八、图标一致性 · 设置 · 动效 · 缓存
+
+**① 桌面图标 vs 关于页图标**
+之前不一样是因为：桌面用的是 `flutter create` 生成的默认机器人
+`@mipmap/ic_launcher`，关于页用的是 `assets/icon.png`（帆船）。现在以
+`assets/icon.png` 为**唯一源图**，用 PIL 生成
+`res/mipmap-{mdpi,hdpi,xhdpi,xxhdpi,xxxhdpi}/ic_launcher.png`、
+`ic_launcher_round.png`、`ic_launcher_foreground.png`（adaptive icon 前景），
+并补 `mipmap-anydpi-v26/ic_launcher.xml` + `values/colors.xml` 背景色。
+Android 8+ 的自适应图标也指向同一张图，桌面上不会再出现默认机器人。
+Manifest 里 `android:icon` / `android:roundIcon` 均已就位。
+
+> CI 的「备份 → flutter create → 覆盖恢复」会把这些 res 文件一起恢复，
+> 所以云端打出来的 APK 同样是帆船图标。
+
+**② 关于页**
+去掉了底部「数据来源」说明；右上角新增设置入口（淡入 + 弹性缩放转场）。
+
+**③ 设置页**（`lib/pages/settings_page.dart`）
+
+| 项 | 范围 | 默认 | 说明 |
+|---|---|---|---|
+| 目标 FPS | 30 / 45 / 60 / 90 / 120 | 60 | `MethodChannel` → `Window.attributes.preferredRefreshRate`；不支持的设备静默降级为应用内节流 |
+| 下载线程 | 1–32 | 2 | 按文件总大小切 N 片并发 Range，完成后合并 |
+
+- 线程数只对**之后新建**的任务生效；进行中/已暂停的任务沿用自己持久化的
+  `thread_count` 与 `chunk_count`，避免改设置后分片边界错位。
+- 每片至少 512 KB，小文件自动降为 1 片；服务端不返回 `206` 时整体退化为单线程。
+- 设置页还能看/清空图标缓存与大小探测缓存。
+
+**④ 动效**
+- 顶部分类：Chip 选中项弹性放大 + 淡入；切换列表用 `AnimatedSwitcher`，
+  按分类名哈希轮换「淡入上滑 / 弹性放大 / 侧向滑入 + 淡出」三种效果。
+- 底部导航：保留 `IndexedStack`（不丢滚动位置与搜索输入），每个页面外层叠加
+  `AnimatedOpacity` + `AnimatedScale(elasticOut)` / `AnimatedSlide`，按 tab 序号
+  轮换；tab 图标也做弹性缩放。所有时长经 `SettingsService.animate()` 按 FPS 缩放。
+
+**⑤ 缓存**
+- **图标**：`IconCache` 把网络图片写到 `<doc>/icon_cache/<hash>.img`（临时文件
+  + 原子改名），`AppIcon` 优先 `Image.file`，未命中才 `Image.network` 并在后台落盘。
+- **大小**：`AppSizeService` 对链接发 HEAD，失败退 `Range: bytes=0-0` 读
+  `Content-Range` 的 `/总大小`；**用 `ResponseType.stream` 并立即 cancel**，
+  服务端若忽略 Range 返回 200 也不会把整个 APK 读进内存。结果写入
+  SharedPreferences，卡片显示真实值，JSON 里的 `size` 只作为探测中/失败的 `≈` 兜底。
+  下载管理器拿到真实总大小后会回写，卡片自动刷新。落地页（`version_url`）不探测，
+  避免把网页大小当成 APK。
+
+---
+
+## 九、上线前注意
 
 1. **示例数据**：`assets/gj.json` 里 4 个 gh-proxy 链接可能仍不可用，靠镜像中继兜底；把 `gj.json` 传到你的仓库后改 `lib/services/api_service.dart` 的 `dataUrl`（也可用 `ApiService().setCustomUrl(...)` 在 App 内切换）。
 2. **图标**：`./ico/*.png` 会按接口目录展开；加载失败自动退回首字母占位图。

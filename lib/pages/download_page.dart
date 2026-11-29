@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 
 import '../services/download_manager.dart';
 import '../services/package_service.dart';
+import '../services/settings_service.dart';
 import '../utils/format.dart';
 import '../widgets/app_card.dart' show AppIcon;
 
@@ -23,11 +24,17 @@ class _DownloadPageState extends State<DownloadPage>
   @override
   bool get wantKeepAlive => true;
 
+  Duration get _period {
+    final fps = SettingsService().targetFps;
+    return Duration(
+        milliseconds: (500 * 60 / fps).round().clamp(250, 1200));
+  }
+
   @override
   void initState() {
     super.initState();
-    // 每秒重绘一次，保证「已用时间 / 预计完成」实时刷新
-    _ticker = Timer.periodic(const Duration(seconds: 1), (_) {
+    // 按目标 FPS 节流重绘，保证「已用时间 / 预计完成」实时刷新
+    _ticker = Timer.periodic(_period, (_) {
       if (mounted) setState(() {});
     });
   }
@@ -58,8 +65,7 @@ class _DownloadPageState extends State<DownloadPage>
                       size: 60,
                       color: Theme.of(context).colorScheme.outline),
                   const SizedBox(height: 12),
-                  const Text('暂无下载任务',
-                      style: TextStyle(fontSize: 15)),
+                  const Text('暂无下载任务', style: TextStyle(fontSize: 15)),
                   const SizedBox(height: 6),
                   Text('在首页挑一款应用开始下载吧',
                       style: TextStyle(
@@ -89,7 +95,7 @@ class _DownloadPageState extends State<DownloadPage>
               ),
               Expanded(
                 child: ListView.builder(
-                  padding: const EdgeInsets.only(bottom: 16),
+                  padding: const EdgeInsets.only(bottom: 12),
                   itemCount: tasks.length,
                   itemBuilder: (_, i) => _TaskCard(task: tasks[i]),
                 ),
@@ -127,13 +133,12 @@ class _TaskCard extends StatelessWidget {
     return cs.primary;
   }
 
-  /// 由剩余秒数推算「几点几分下载完成」。
   static String? _finishAtText(double? seconds) {
     if (seconds == null || seconds.isNaN || seconds.isInfinite) return null;
     final at = DateTime.now().add(Duration(seconds: seconds.ceil()));
     final hh = at.hour.toString().padLeft(2, '0');
     final mm = at.minute.toString().padLeft(2, '0');
-    return '约 $hh:$mm 完成';
+    return '约 $hh:$mm';
   }
 
   @override
@@ -142,110 +147,126 @@ class _TaskCard extends StatelessWidget {
     final dm = DownloadManager();
     final installed = PackageService().isInstalledApp(task.app);
     final active = task.status.isActive;
+    final pct = task.total > 0
+        ? '${(task.progress * 100).toStringAsFixed(1)}%'
+        : '—';
 
+    // 紧凑布局：进度条与百分比同行、字节与剩余同行、三指标压成一行
     return Card(
-      margin: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+      margin: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
       elevation: 0,
       color: cs.surface,
       shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(16),
+        borderRadius: BorderRadius.circular(14),
         side: BorderSide(color: cs.outline.withOpacity(0.14)),
       ),
       child: Padding(
-        padding: const EdgeInsets.all(14),
+        padding: const EdgeInsets.fromLTRB(10, 10, 10, 8),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
+          mainAxisSize: MainAxisSize.min,
           children: [
             Row(
               children: [
-                AppIcon(url: task.app.icon, name: task.app.name, size: 46),
-                const SizedBox(width: 12),
+                AppIcon(url: task.app.icon, name: task.app.name, size: 40),
+                const SizedBox(width: 10),
                 Expanded(
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
+                    mainAxisSize: MainAxisSize.min,
                     children: [
                       Text(task.app.name,
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
                           style: const TextStyle(
-                              fontSize: 14.5,
-                              fontWeight: FontWeight.w600)),
-                      const SizedBox(height: 3),
-                      Text('v${task.app.version}',
-                          style:
-                              TextStyle(fontSize: 11, color: cs.outline)),
+                              fontSize: 14, fontWeight: FontWeight.w600)),
+                      const SizedBox(height: 2),
+                      Text(
+                        'v${task.app.version}'
+                        '${task.chunkCount > 1 ? '  ·  ${task.chunkCount} 线程' : ''}',
+                        style: TextStyle(fontSize: 10.5, color: cs.outline),
+                      ),
                     ],
                   ),
                 ),
                 Container(
-                  padding: const EdgeInsets.symmetric(
-                      horizontal: 8, vertical: 4),
+                  padding:
+                      const EdgeInsets.symmetric(horizontal: 7, vertical: 3),
                   decoration: BoxDecoration(
                     color: _statusColor(cs).withOpacity(0.12),
-                    borderRadius: BorderRadius.circular(8),
+                    borderRadius: BorderRadius.circular(7),
                   ),
                   child: Text(
                     task.status.label,
                     style: TextStyle(
-                        fontSize: 11,
+                        fontSize: 10.5,
                         fontWeight: FontWeight.w600,
                         color: _statusColor(cs)),
                   ),
                 ),
               ],
             ),
-            const SizedBox(height: 12),
-            ClipRRect(
-              borderRadius: BorderRadius.circular(6),
-              child: LinearProgressIndicator(
-                value: task.total > 0 ? task.progress : (active ? null : 0),
-                minHeight: 6,
-                backgroundColor: cs.onSurface.withOpacity(0.08),
-              ),
-            ),
-            const SizedBox(height: 6),
+            const SizedBox(height: 8),
             Row(
-              mainAxisAlignment: MainAxisAlignment.spaceBetween,
               children: [
-                Text(
-                  '${formatBytes(task.received)} / ${formatBytes(task.total)}'
-                  '${task.total > 0 ? '  (${(task.progress * 100).toStringAsFixed(1)}%)' : ''}',
-                  style: TextStyle(fontSize: 11, color: cs.outline),
+                Expanded(
+                  child: ClipRRect(
+                    borderRadius: BorderRadius.circular(5),
+                    child: LinearProgressIndicator(
+                      value: task.total > 0
+                          ? task.progress
+                          : (active ? null : 0),
+                      minHeight: 5,
+                      backgroundColor: cs.onSurface.withOpacity(0.08),
+                    ),
+                  ),
+                ),
+                const SizedBox(width: 8),
+                SizedBox(
+                  width: 44,
+                  child: Text(pct,
+                      textAlign: TextAlign.right,
+                      style: TextStyle(fontSize: 10.5, color: cs.outline)),
+                ),
+              ],
+            ),
+            const SizedBox(height: 4),
+            Row(
+              children: [
+                Expanded(
+                  child: Text(
+                    '${formatBytes(task.received)} / ${formatBytes(task.total)}'
+                    '${task.total > 0 ? '  ·  剩余 ${formatBytes(task.remaining)}' : ''}',
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(fontSize: 10.5, color: cs.outline),
+                  ),
                 ),
                 if (task.usingBackup)
-                  Text('镜像中继 ${task.lineIndex + 1}',
-                      style: TextStyle(fontSize: 11, color: cs.secondary)),
+                  Text('镜像 ${task.lineIndex + 1}',
+                      style: TextStyle(fontSize: 10, color: cs.secondary)),
               ],
             ),
-            const SizedBox(height: 12),
+            const SizedBox(height: 8),
             Row(
               children: [
-                _Metric('下载速度', formatSpeed(task.speed)),
-                _Metric('已下载时间', formatDuration(task.elapsed)),
-              ],
-            ),
-            const SizedBox(height: 10),
-            Row(
-              children: [
+                _Metric('速度', formatSpeed(task.speed)),
+                _Metric('已用', formatDuration(task.elapsed)),
                 _Metric(
                   '预计完成',
                   formatEta(task.etaSeconds),
                   sub: _finishAtText(task.etaSeconds),
                 ),
-                _Metric(
-                  '剩余大小',
-                  task.total > 0 ? formatBytes(task.remaining) : '未知',
-                ),
               ],
             ),
             if (task.error != null) ...[
-              const SizedBox(height: 10),
+              const SizedBox(height: 6),
               Text(task.error!,
                   maxLines: 2,
                   overflow: TextOverflow.ellipsis,
-                  style: TextStyle(fontSize: 11, color: cs.error)),
+                  style: TextStyle(fontSize: 10.5, color: cs.error)),
             ],
-            const SizedBox(height: 12),
+            const SizedBox(height: 6),
             Row(
               mainAxisAlignment: MainAxisAlignment.end,
               children: _buttons(context, dm, installed),
@@ -264,44 +285,57 @@ class _TaskCard extends StatelessWidget {
     if (task.status.isActive) {
       out.add(OutlinedButton.icon(
         onPressed: () => dm.pause(id),
-        icon: const Icon(Icons.pause, size: 16),
-        label: const Text('暂停', style: TextStyle(fontSize: 12.5)),
+        icon: const Icon(Icons.pause, size: 15),
+        label: const Text('暂停', style: TextStyle(fontSize: 12)),
+        style: _btn,
       ));
     } else if (task.status == DownloadStatus.paused) {
       out.add(_CancelButton(task: task));
-      out.add(const SizedBox(width: 8));
+      out.add(const SizedBox(width: 6));
       out.add(FilledButton.icon(
         onPressed: () => dm.resume(id),
-        icon: const Icon(Icons.play_arrow, size: 16),
-        label: const Text('继续下载', style: TextStyle(fontSize: 12.5)),
+        icon: const Icon(Icons.play_arrow, size: 15),
+        label: const Text('继续下载', style: TextStyle(fontSize: 12)),
+        style: _btn,
       ));
     } else if (task.status == DownloadStatus.failed) {
       out.add(_CancelButton(task: task));
-      out.add(const SizedBox(width: 8));
+      out.add(const SizedBox(width: 6));
       out.add(FilledButton.icon(
         onPressed: () => dm.resume(id),
-        icon: const Icon(Icons.refresh, size: 16),
-        label: const Text('重试', style: TextStyle(fontSize: 12.5)),
+        icon: const Icon(Icons.refresh, size: 15),
+        label: const Text('重试', style: TextStyle(fontSize: 12)),
+        style: _btn,
       ));
     } else if (task.status == DownloadStatus.completed ||
         task.status == DownloadStatus.installing) {
       out.add(_CancelButton(task: task));
-      out.add(const SizedBox(width: 8));
+      out.add(const SizedBox(width: 6));
       out.add(FilledButton.icon(
         onPressed: () => dm.install(id),
-        icon: const Icon(Icons.install_mobile, size: 16),
-        label: const Text('安装', style: TextStyle(fontSize: 12.5)),
+        icon: const Icon(Icons.install_mobile, size: 15),
+        label: const Text('安装', style: TextStyle(fontSize: 12)),
+        style: _btn,
       ));
     } else if (task.status == DownloadStatus.installed || installed) {
       out.add(FilledButton.icon(
         onPressed: () => PackageService()
             .openApp(PackageService().packageOf(task.app) ?? ''),
-        icon: const Icon(Icons.launch, size: 16),
-        label: const Text('打开', style: TextStyle(fontSize: 12.5)),
+        icon: const Icon(Icons.launch, size: 15),
+        label: const Text('打开', style: TextStyle(fontSize: 12)),
+        style: _btn,
       ));
     }
     return out;
   }
+
+  ButtonStyle get _btn => FilledButton.styleFrom(
+        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+        minimumSize: const Size(0, 30),
+        tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+        visualDensity: VisualDensity.compact,
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(9)),
+      );
 }
 
 class _Metric extends StatelessWidget {
@@ -317,18 +351,17 @@ class _Metric extends StatelessWidget {
     return Expanded(
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
+        mainAxisSize: MainAxisSize.min,
         children: [
-          Text(label, style: TextStyle(fontSize: 10.5, color: outline)),
-          const SizedBox(height: 2),
+          Text(label, style: TextStyle(fontSize: 10, color: outline)),
+          const SizedBox(height: 1),
           Text(value,
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
               style:
-                  const TextStyle(fontSize: 13, fontWeight: FontWeight.w600)),
-          if (sub != null) ...[
-            const SizedBox(height: 2),
-            Text(sub!, style: TextStyle(fontSize: 10, color: outline)),
-          ],
+                  const TextStyle(fontSize: 12, fontWeight: FontWeight.w600)),
+          if (sub != null)
+            Text(sub!, style: TextStyle(fontSize: 9.5, color: outline)),
         ],
       ),
     );
@@ -367,8 +400,14 @@ class _CancelButton extends StatelessWidget {
         );
         if (ok == true) await DownloadManager().cancel(task.app.id);
       },
-      icon: const Icon(Icons.delete_outline, size: 16),
-      label: const Text('取消任务', style: TextStyle(fontSize: 12.5)),
+      icon: const Icon(Icons.delete_outline, size: 15),
+      label: const Text('取消任务', style: TextStyle(fontSize: 12)),
+      style: TextButton.styleFrom(
+        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
+        minimumSize: const Size(0, 30),
+        tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+        visualDensity: VisualDensity.compact,
+      ),
     );
   }
 }

@@ -100,6 +100,11 @@ jobs:
           find android/app/src/main/kotlin -name 'MainActivity.kt' \
               ! -path '*/com/xinfan/store/*' -delete 2>/dev/null || true
 
+          echo "--- 桌面图标（与关于页同源，不能是模板默认机器人）---"
+          test -f android/app/src/main/res/mipmap-xxxhdpi/ic_launcher.png
+          test -f android/app/src/main/res/mipmap-anydpi-v26/ic_launcher.xml
+          ls android/app/src/main/res/mipmap-xxxhdpi/
+
           echo "--- 最终工程结构 ---"
           ls android/gradle/wrapper/
           cat android/gradle/wrapper/gradle-wrapper.properties

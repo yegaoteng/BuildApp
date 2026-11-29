@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import '../models/app_item.dart';
 import '../services/api_service.dart';
+import '../services/settings_service.dart';
 import '../widgets/app_card.dart';
 
 class HomePage extends StatefulWidget {
@@ -31,9 +32,55 @@ class _HomePageState extends State<HomePage>
     await f;
   }
 
+  /// 不同分类用不同入场效果：淡入上滑 / 弹性放大 / 侧向滑入淡出。
+  int _effectFor(String tag) =>
+      tag.codeUnits.fold(0, (a, b) => (a + b) & 0x7fffffff) % 3;
+
+  Widget _transition(Widget child, Animation<double> animation, int effect) {
+    final fade = CurvedAnimation(parent: animation, curve: Curves.easeOutCubic);
+    var w = child;
+
+    switch (effect) {
+      case 0: // 淡入 + 轻微上滑
+        w = SlideTransition(
+          position: Tween<Offset>(
+            begin: const Offset(0, 0.045),
+            end: Offset.zero,
+          ).animate(fade),
+          child: w,
+        );
+        w = FadeTransition(opacity: fade, child: w);
+        break;
+      case 1: // 弹性放大
+        {
+          final elastic = CurvedAnimation(
+              parent: animation, curve: Curves.elasticOut);
+          w = ScaleTransition(
+            scale: Tween<double>(begin: 0.90, end: 1.0).animate(elastic),
+            child: w,
+          );
+          w = FadeTransition(opacity: fade, child: w);
+          break;
+        }
+      default: // 侧向滑入 + 淡出
+        w = SlideTransition(
+          position: Tween<Offset>(
+            begin: const Offset(0.06, 0),
+            end: Offset.zero,
+          ).animate(fade),
+          child: w,
+        );
+        w = FadeTransition(opacity: fade, child: w);
+        break;
+    }
+    // 各类 *Transition 自身监听 animation 重绘，无需额外 AnimatedBuilder
+    return w;
+  }
+
   @override
   Widget build(BuildContext context) {
     super.build(context);
+    final s = SettingsService();
     return Scaffold(
       appBar: AppBar(
         title: const Text('新帆应用商店',
@@ -56,12 +103,15 @@ class _HomePageState extends State<HomePage>
           if (snap.hasError) {
             return _ErrorView(onRetry: _refresh, error: '${snap.error}');
           }
-          final data = snap.data ?? const StoreData(store: StoreMeta(), tags: [], apps: []);
+          final data = snap.data ??
+              const StoreData(store: StoreMeta(), tags: [], apps: []);
           final tags = <String>['全部', ...data.tags];
           if (!tags.contains(_tag)) _tag = '全部';
           final apps = _tag == '全部'
               ? data.apps
               : data.apps.where((a) => a.tags.contains(_tag)).toList();
+
+          final effect = _effectFor(_tag);
 
           return Column(
             children: [
@@ -70,9 +120,7 @@ class _HomePageState extends State<HomePage>
                   width: double.infinity,
                   padding: const EdgeInsets.symmetric(
                       horizontal: 14, vertical: 7),
-                  color: Theme.of(context)
-                      .colorScheme
-                      .secondaryContainer,
+                  color: Theme.of(context).colorScheme.secondaryContainer,
                   child: Text(
                     '数据接口暂不可用，正在展示随包内置的应用列表',
                     style: TextStyle(
@@ -83,6 +131,7 @@ class _HomePageState extends State<HomePage>
                     ),
                   ),
                 ),
+              // 顶部分类：选中项弹性放大、淡入切换
               SizedBox(
                 height: 50,
                 child: ListView.separated(
@@ -93,12 +142,22 @@ class _HomePageState extends State<HomePage>
                   separatorBuilder: (_, __) => const SizedBox(width: 8),
                   itemBuilder: (_, i) {
                     final t = tags[i];
-                    return ChoiceChip(
-                      label: Text(t),
-                      selected: t == _tag,
-                      showCheckmark: false,
-                      onSelected: (_) => setState(() => _tag = t),
-                      padding: const EdgeInsets.symmetric(horizontal: 10),
+                    final selected = t == _tag;
+                    return AnimatedScale(
+                      scale: selected ? 1.06 : 1.0,
+                      duration: s.animate(300),
+                      curve: Curves.elasticOut,
+                      child: AnimatedOpacity(
+                        opacity: selected ? 1.0 : 0.72,
+                        duration: s.animate(240),
+                        child: ChoiceChip(
+                          label: Text(t),
+                          selected: selected,
+                          showCheckmark: false,
+                          onSelected: (_) => setState(() => _tag = t),
+                          padding: const EdgeInsets.symmetric(horizontal: 10),
+                        ),
+                      ),
                     );
                   },
                 ),
@@ -107,31 +166,67 @@ class _HomePageState extends State<HomePage>
                 padding: const EdgeInsets.symmetric(horizontal: 16),
                 child: Row(
                   children: [
-                    Text('$_tag · 共 ${apps.length} 款应用',
+                    AnimatedSwitcher(
+                      duration: s.animate(280),
+                      switchInCurve: Curves.easeOutCubic,
+                      switchOutCurve: Curves.easeInCubic,
+                      transitionBuilder: (child, a) => FadeTransition(
+                          opacity: a,
+                          child: SlideTransition(
+                            position: Tween<Offset>(
+                              begin: const Offset(0, 0.3),
+                              end: Offset.zero,
+                            ).animate(a),
+                            child: child,
+                          )),
+                      child: Text(
+                        '$_tag · 共 ${apps.length} 款应用',
+                        key: ValueKey(_tag),
                         style: TextStyle(
                             fontSize: 12,
-                            color: Theme.of(context).colorScheme.outline)),
+                            color: Theme.of(context).colorScheme.outline),
+                      ),
+                    ),
                   ],
                 ),
               ),
               const SizedBox(height: 4),
               Expanded(
-                child: RefreshIndicator(
-                  onRefresh: _refresh,
-                  child: apps.isEmpty
-                      ? ListView(
-                          physics: const AlwaysScrollableScrollPhysics(),
-                          children: const [
-                            SizedBox(height: 120),
-                            Center(child: Text('该分类下暂无应用')),
-                          ],
-                        )
-                      : ListView.builder(
-                          physics: const AlwaysScrollableScrollPhysics(),
-                          padding: const EdgeInsets.only(bottom: 16, top: 4),
-                          itemCount: apps.length,
-                          itemBuilder: (_, i) => AppCard(app: apps[i]),
-                        ),
+                // 分类切换：淡出旧列表，按分类用淡入 / 弹性 / 滑入呈现新列表
+                child: AnimatedSwitcher(
+                  duration: s.animate(420),
+                  switchInCurve: Curves.easeOutCubic,
+                  switchOutCurve: Curves.easeInCubic,
+                  layoutBuilder: (currentChild, previousChildren) => Stack(
+                    alignment: Alignment.topCenter,
+                    children: <Widget>[
+                      ...previousChildren,
+                      if (currentChild != null) currentChild,
+                    ],
+                  ),
+                  transitionBuilder: (child, animation) =>
+                      _transition(child, animation, effect),
+                  child: KeyedSubtree(
+                    key: ValueKey('$_tag-${apps.length}'),
+                    child: RefreshIndicator(
+                      onRefresh: _refresh,
+                      child: apps.isEmpty
+                          ? ListView(
+                              physics: const AlwaysScrollableScrollPhysics(),
+                              children: const [
+                                SizedBox(height: 120),
+                                Center(child: Text('该分类下暂无应用')),
+                              ],
+                            )
+                          : ListView.builder(
+                              physics: const AlwaysScrollableScrollPhysics(),
+                              padding:
+                                  const EdgeInsets.only(bottom: 16, top: 4),
+                              itemCount: apps.length,
+                              itemBuilder: (_, i) => AppCard(app: apps[i]),
+                            ),
+                    ),
+                  ),
                 ),
               ),
             ],

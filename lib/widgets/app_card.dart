@@ -1,13 +1,18 @@
+import 'dart:io';
+
 import 'package:flutter/material.dart';
 
 import '../models/app_item.dart';
+import '../services/app_size_service.dart';
 import '../services/download_manager.dart';
+import '../services/icon_cache.dart';
 import '../services/package_service.dart';
 import '../utils/browser.dart';
 import '../utils/format.dart';
 
-/// 应用图标：网络加载失败时退回首字母占位。
-class AppIcon extends StatelessWidget {
+/// 应用图标：优先命中落盘缓存（下次打开直接读本地文件），
+/// 未缓存时先网络显示并在后台落盘；失败退回首字母占位。
+class AppIcon extends StatefulWidget {
   final String url;
   final String name;
   final double size;
@@ -20,49 +25,173 @@ class AppIcon extends StatelessWidget {
   });
 
   @override
+  State<AppIcon> createState() => _AppIconState();
+}
+
+class _AppIconState extends State<AppIcon> {
+  File? _file;
+  String _loadedUrl = '';
+
+  @override
+  void initState() {
+    super.initState();
+    _load();
+  }
+
+  @override
+  void didUpdateWidget(AppIcon old) {
+    super.didUpdateWidget(old);
+    if (old.url != widget.url) _load();
+  }
+
+  void _load() {
+    _loadedUrl = widget.url;
+    _file = IconCache().peek(widget.url);
+    if (_file == null && widget.url.isNotEmpty) {
+      IconCache().get(widget.url).then((f) {
+        if (!mounted || f == null || _loadedUrl != widget.url) return;
+        setState(() => _file = f);
+      });
+    }
+  }
+
+  @override
   Widget build(BuildContext context) {
     final cs = Theme.of(context).colorScheme;
     final placeholder = Container(
-      width: size,
-      height: size,
+      width: widget.size,
+      height: widget.size,
       decoration: BoxDecoration(
         color: cs.primaryContainer,
-        borderRadius: BorderRadius.circular(size * 0.26),
+        borderRadius: BorderRadius.circular(widget.size * 0.26),
       ),
       alignment: Alignment.center,
       child: Text(
-        name.isEmpty ? '?' : name.substring(0, 1).toUpperCase(),
+        widget.name.isEmpty
+            ? '?'
+            : widget.name.substring(0, 1).toUpperCase(),
         style: TextStyle(
           color: cs.onPrimaryContainer,
-          fontSize: size * 0.42,
+          fontSize: widget.size * 0.42,
           fontWeight: FontWeight.w700,
         ),
       ),
     );
-    if (url.isEmpty) return placeholder;
-    return ClipRRect(
-      borderRadius: BorderRadius.circular(size * 0.26),
-      child: Image.network(
-        url,
-        width: size,
-        height: size,
+    if (widget.url.isEmpty) return placeholder;
+
+    Widget image;
+    final f = _file;
+    if (f != null) {
+      image = Image.file(
+        f,
+        width: widget.size,
+        height: widget.size,
+        fit: BoxFit.cover,
+        errorBuilder: (_, __, ___) => placeholder,
+      );
+    } else {
+      image = Image.network(
+        widget.url,
+        width: widget.size,
+        height: widget.size,
         fit: BoxFit.cover,
         errorBuilder: (_, __, ___) => placeholder,
         loadingBuilder: (context, child, progress) {
           if (progress == null) return child;
           return SizedBox(
-            width: size,
-            height: size,
+            width: widget.size,
+            height: widget.size,
             child: Center(
               child: SizedBox(
-                width: size * 0.35,
-                height: size * 0.35,
+                width: widget.size * 0.35,
+                height: widget.size * 0.35,
                 child: const CircularProgressIndicator(strokeWidth: 2),
               ),
             ),
           );
         },
-      ),
+      );
+    }
+    return ClipRRect(
+      borderRadius: BorderRadius.circular(widget.size * 0.26),
+      child: image,
+    );
+  }
+}
+
+/// 应用大小：由链接自动探测（HEAD / Range），命中缓存立即显示；
+/// 探测中/失败时回退到 JSON 里的 size 字段。
+class AppSizeLabel extends StatefulWidget {
+  final AppItem app;
+
+  const AppSizeLabel({super.key, required this.app});
+
+  @override
+  State<AppSizeLabel> createState() => _AppSizeLabelState();
+}
+
+class _AppSizeLabelState extends State<AppSizeLabel> {
+  final AppSizeService _svc = AppSizeService();
+  Future<int?>? _future;
+
+  @override
+  void initState() {
+    super.initState();
+    _reload();
+    _svc.addListener(_onChanged);
+  }
+
+  @override
+  void didUpdateWidget(AppSizeLabel old) {
+    super.didUpdateWidget(old);
+    if (old.app.url != widget.app.url) _reload();
+  }
+
+  @override
+  void dispose() {
+    _svc.removeListener(_onChanged);
+    super.dispose();
+  }
+
+  void _onChanged() {
+    if (mounted) setState(_reload);
+  }
+
+  void _reload() {
+    final hit = _svc.peek(widget.app.url);
+    _future = hit != null
+        ? Future<int?>.value(hit)
+        : _svc.sizeOf(widget.app);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final cs = Theme.of(context).colorScheme;
+    return FutureBuilder<int?>(
+      future: _future,
+      builder: (context, snap) {
+        String sizeText;
+        final probed = snap.data;
+        if (probed != null && probed > 0) {
+          sizeText = formatBytes(probed);
+        } else if (snap.connectionState == ConnectionState.waiting) {
+          sizeText = widget.app.size != null
+              ? '≈${formatBytes(widget.app.size!)}'
+              : '大小检测中…';
+        } else {
+          sizeText = widget.app.size != null
+              ? '≈${formatBytes(widget.app.size!)}'
+              : '大小未知';
+        }
+        final parts = <String>[
+          sizeText,
+          if (widget.app.updateDate != null) '更新 ${widget.app.updateDate}',
+        ];
+        return Text(
+          parts.join('  ·  '),
+          style: TextStyle(fontSize: 10.5, color: cs.outline),
+        );
+      },
     );
   }
 }
@@ -159,14 +288,7 @@ class AppCard extends StatelessWidget {
                             ),
                           ],
                           const SizedBox(height: 5),
-                          Text(
-                            [
-                              if (app.size != null) formatBytes(app.size!),
-                              if (app.updateDate != null)
-                                '更新 ${app.updateDate}',
-                            ].join('  ·  '),
-                            style: TextStyle(fontSize: 10.5, color: cs.outline),
-                          ),
+                          AppSizeLabel(app: app),
                           if (app.tags.isNotEmpty) ...[
                             const SizedBox(height: 4),
                             Text(

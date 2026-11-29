@@ -29,6 +29,21 @@ class MainActivity : FlutterActivity() {
             .setMethodCallHandler { call, result ->
                 when (call.method) {
 
+                    // 设置页「目标 FPS」：设置窗口首选刷新率（API 21+）
+                    "setPreferredFps" -> {
+                        val fps = call.argument<Double>("fps")?.toFloat() ?: 60f
+                        try {
+                            val attrs = window.attributes
+                            @Suppress("DEPRECATION")
+                            attrs.preferredRefreshRate = fps
+                            window.attributes = attrs
+                            result.success(true)
+                        } catch (e: Exception) {
+                            // 部分设备/系统不支持，静默降级为应用内节流
+                            result.success(false)
+                        }
+                    }
+
                     "getInstalledPackages" -> {
                         try {
                             val list = packageManager
