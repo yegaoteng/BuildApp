@@ -101,20 +101,21 @@ flutter create --org com.xinfan --project-name xinfan_store --platforms android 
 - `android/app/src/main/AndroidManifest.xml` → 覆盖
 - `android/app/src/main/kotlin/com/xinfan/store/MainActivity.kt` → 新增（删掉模板旧 MainActivity）
 - `android/app/src/main/res/xml/*.xml` → 新增
-- `android/app/build.gradle.kts` → 覆盖
 - `android/gradle/wrapper/gradle-wrapper.properties`、`android/gradle.properties` → 覆盖（已是镜像站配置）
+- **`android/app/build.gradle.kts` 不要整文件覆盖** → 生成骨架后运行：
 
-`app/build.gradle.kts` 三处关键：
-
-```kotlin
-namespace = "com.xinfan.store"
-applicationId = "com.xinfan.store"   // 必须！决定 FileProvider authority
-minSdk = 21                           // flutter_inappwebview 6.x 要求
-dependencies { implementation("androidx.core:core-ktx:1.13.1") }
+```bash
+python3 .github/scripts/patch_app_gradle.py .
+rm -rf test        # flutter create 生成的计数器模板测试，不属于本项目
 ```
 
-> `applicationId` 必须是 `com.xinfan.store`：Manifest 里 authority 写死为
-> `com.xinfan.store.fileprovider`，Kotlin 侧用 `packageName + ".fileprovider"` 取。
+补丁只改 4 处：`namespace`、`applicationId`（都必须是 `com.xinfan.store`，
+决定 FileProvider authority）、release 用 debug 签名、加入 `androidx.core:core-ktx`。
+**其余全部保留模板原版**——这是关键：整文件覆盖会和当前 Flutter 的 AGP/KGP
+DSL 版本对不上（详见第七节）。
+
+仓库里的 `android/app/build.gradle.kts` 仅作**参考**（已按 AGP 9 / KGP 2.2 写），
+本地若整文件覆盖它，需 Flutter ≥ 3.35；跨版本请用上面的补丁脚本。
 
 ```bash
 flutter pub get
@@ -177,10 +178,12 @@ Workflow 关键点：
 | 步骤 | 说明 |
 |---|---|
 | `flutter create --org com.xinfan --project-name xinfan_store --platforms android --overwrite .` | 仓库只带业务源码和 Android 补丁，`settings.gradle.kts`、`gradlew`、`gradle-wrapper.jar`、`LaunchTheme` 等骨架文件由它生成 |
-| 备份 → 生成骨架 → 覆盖恢复 | 保证 `lib/`、`assets/`、`pubspec.yaml`、定制 Manifest / MainActivity 不被模板冲掉 |
+| 备份 → 生成骨架 → 覆盖恢复 | 保证 `lib/`、`assets/`、`pubspec.yaml`、定制 Manifest / MainActivity 不被模板冲掉；**备份时排除 `app/build.gradle.kts`** |
+| `patch_app_gradle.py` 打最小补丁 | 在模板原版 `app/build.gradle.kts` 上只改 namespace / applicationId / 签名 / core-ktx，不碰 AGP/KGP DSL |
 | 强制用本次生成的 `gradle-wrapper.properties` | 版本号与同版本 Flutter 的 AGP 一定配套，避免仓库里预置的 8.9 与模板不匹配 |
+| `rm -rf test` | 删掉 `flutter create` 的计数器模板测试（引用 `material_ui`、缺 `flutter_test`，会刷 40+ error） |
 | 删掉模板默认 MainActivity | `flutter create` 按 `org.project_name` 生成 `com.xinfan.xinfan_store.MainActivity`，我们用的是 `com.xinfan.store` 包下那份 |
-| `flutter analyze`（`continue-on-error`） | 只提示不阻断 |
+| `flutter analyze lib`（`continue-on-error`） | 只分析业务代码，忽略 `withOpacity` 等弃用 info |
 | `flutter build apk --release --split-per-abi` | 产出 arm64-v8a / armeabi-v7a / x86_64 三个 APK |
 | `upload-artifact@v4` | 保留 30 天；打 `v*` 标签时再用 `action-gh-release` 发 Release |
 
@@ -196,7 +199,46 @@ CI 里不复制 `termux/init.gradle`，避免与 Flutter 模板的 `repositories
 
 ---
 
-## 七、上线前注意
+## 七、构建日志排坑（对应 Actions 报错截图）
+
+日志里其实有**两批**报错，别混在一起看：
+
+**① `44 issues found` + `Process completed with exit code 1`（analyze 步骤）**
+不是致命错误。全是 `flutter create` 生成的 `test/widget_test.dart`：它 import
+`package:material_ui/material_ui.dart`，而 `pubspec.yaml` 里没有这个包，于是
+`testWidgets` / `expect` / `find` / `Widget` / `Icons` 一连串 undefined；另有 3 条
+`withOpacity is deprecated` 的 info。这一步设了 `continue-on-error`，所以流程没停。
+
+→ 已修：CI 里 `rm -rf test`，并把 analyze 收窄成
+`flutter analyze lib --no-fatal-infos --no-fatal-warnings`。
+
+**② `FAILURE: Build failed with an exception` → `assembleRelease failed with exit code 1`（真正致命）**
+NDK 下载解压到 100% 之后才失败，位置是
+`android/app/build.gradle.kts: 7`，`Script compilation errors` → `3 errors`：
+
+```
+Line 07:  android {            → Project.android(Action<BaseAppModuleExtension>) deprecated
+                                  (AGP 9.0.0 不再用该类，AGP 10.0 会移除)
+Line 18:  kotlinOptions {      → 弃用，请迁移到 compilerOptions DSL
+Line 19:  jvmTarget = ...      → jvmTarget:String 弃用
+```
+
+根因：**整文件覆盖了 `app/build.gradle.kts`**。仓库里那份是按旧 AGP/KGP 写的，
+而 CI 用的是 Flutter 3.35.1 + AGP 9 + KGP 2.2，Gradle Kotlin DSL 脚本编译会把
+这些 deprecated 直接判为 error，配置阶段就挂了，跟 NDK、依赖、网络都没关系。
+
+→ 已修：CI 备份时排除 `app/build.gradle.kts`，保留 `flutter create` 的模板原版，
+改用 `.github/scripts/patch_app_gradle.py` 只注入 4 处必要配置，模板自己的
+`plugins` / `android` / `kotlinOptions` / `compilerOptions` 一律不动。本地构建同理，
+见第四节。
+
+**其余一行都不用管**：`pyncode module is deprecated`、`actions/checkout@v4`
+Node.js 20 弃用警告、`git config --local ... extraheader` 的清理输出、
+`withOpacity` info、`--no-fatal-warnings` 提示——都是 runner 与工具的正常噪声。
+
+---
+
+## 八、上线前注意
 
 1. **示例数据**：`assets/gj.json` 里 4 个 gh-proxy 链接可能仍不可用，靠镜像中继兜底；把 `gj.json` 传到你的仓库后改 `lib/services/api_service.dart` 的 `dataUrl`（也可用 `ApiService().setCustomUrl(...)` 在 App 内切换）。
 2. **图标**：`./ico/*.png` 会按接口目录展开；加载失败自动退回首字母占位图。

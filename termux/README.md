@@ -122,10 +122,19 @@ Flutter 版本用了别的版本文件，手动 `touch $HOME/flutter/bin/cache/e
 是 `https\://repo.huaweicloud.com/gradle/gradle-<版本>-all.zip`。版本号要与
 `flutter create` 生成的模板一致（脚本用 python 只替换域名，不改版本号）。
 
-**4. AGP / Kotlin 版本不匹配**
+**4. AGP / Kotlin 版本不匹配（`Script compilation errors` / 3 errors）**
 `android/settings.gradle.kts` 里的 `com.android.application`、`org.jetbrains.kotlin.android`
-版本由 `flutter create` 生成，**不要手改**；本项目只覆盖 `app/build.gradle.kts`、
-Manifest、MainActivity 和 Gradle 镜像配置。
+版本由 `flutter create` 生成，**不要手改**。同理 **`app/build.gradle.kts` 也不要整文件
+覆盖**：新版 Flutter（3.35+ / AGP 9 / KGP 2.2）会把 `kotlinOptions`、`jvmTarget:String`
+等旧 DSL 判为 error。正确做法是在模板原版上打补丁：
+
+```bash
+python3 .github/scripts/patch_app_gradle.py .
+rm -rf test
+```
+
+脚本只注入 namespace / applicationId / debug 签名 / core-ktx，其余保留模板原版。
+详见主 README 第七节。
 
 **5. OOM / 构建被杀**
 `android/gradle.properties` 末尾脚本会追加 `org.gradle.jvmargs=-Xmx1536m`、

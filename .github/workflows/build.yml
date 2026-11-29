@@ -59,14 +59,21 @@ jobs:
         # 仓库只带业务源码与 Android 补丁（settings.gradle.kts / gradlew /
         # gradle-wrapper.jar / LaunchTheme 等由 flutter create 提供），
         # 所以 CI 里先生成骨架，再把仓库文件覆盖回去。
+        #
+        # 关键：app/build.gradle.kts 不覆盖！整文件覆盖会和当前 Flutter 的
+        # AGP / KGP DSL 冲突（AGP 9 + KGP 2.2 下 kotlinOptions、jvmTarget
+        # 已弃用，Gradle Kotlin DSL 脚本编译会判为 error）。改为保留模板
+        # 原版，用 patch_app_gradle.py 只注入 namespace / applicationId /
+        # debug 签名 / core-ktx 这 4 处必要配置。
         shell: bash
         run: |
           set -Eeuo pipefail
           BK="$RUNNER_TEMP/xinfan_src"
           rm -rf "$BK" && mkdir -p "$BK"
 
-          # 先完整备份仓库内容（含 .github、lib、assets、pubspec、Android 补丁）
+          # 备份仓库内容（排除 app/build.gradle.kts，让模板版留着）
           tar --exclude=.git --exclude=build --exclude=.dart_tool \
+              --exclude=./android/app/build.gradle.kts \
               -cf - . | (cd "$BK" && tar -xf -)
 
           flutter create --org com.xinfan --project-name xinfan_store \
@@ -79,6 +86,13 @@ jobs:
 
           # 恢复定制源码（备份覆盖 flutter create 生成的模板文件）
           cp -a "$BK"/. .
+
+          # 在模板原版 app/build.gradle.kts 上打最小补丁
+          python3 .github/scripts/patch_app_gradle.py .
+
+          # flutter create 会生成计数器模板的 widget_test.dart，
+          # 它不属于本项目且缺 flutter_test 依赖，删掉避免 analyze 报 40+ error
+          rm -rf test
 
           # 还原配套 wrapper + 清理模板按 org.project_name 生成的默认 MainActivity
           cp "$RUNNER_TEMP/wrapper.properties" \
@@ -126,7 +140,8 @@ jobs:
       - name: 静态检查（不阻断构建）
         continue-on-error: true
         shell: bash
-        run: flutter analyze --no-fatal-infos --no-fatal-warnings
+        # 只分析 lib/，并忽略 withOpacity 等弃用 info
+        run: bash -c "flutter analyze lib --no-fatal-infos --no-fatal-warnings"
 
       - name: 构建 release APK（按 ABI 分包）
         shell: bash

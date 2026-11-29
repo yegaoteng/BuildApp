@@ -254,6 +254,15 @@ EOF
 fi
 
 # ---- 5. 拉取依赖并构建 -----------------------------------------------------
+# 在 flutter create 的模板原版上打补丁（避免整文件覆盖 app/build.gradle.kts
+# 触发 AGP 9 / KGP 2.2 的 Script compilation errors）
+APP_GRADLE="$PROJECT_DIR/android/app/build.gradle.kts"
+if [ -f "$APP_GRADLE" ] && [ -f "$PROJECT_DIR/.github/scripts/patch_app_gradle.py" ]; then
+    python3 "$PROJECT_DIR/.github/scripts/patch_app_gradle.py" "$PROJECT_DIR"
+fi
+# 模板自带的计数器测试不属于本项目，且会刷一堆 analyze error
+rm -rf "$PROJECT_DIR/test"
+
 log "5/6 flutter pub get（走 PUB_HOSTED_URL 镜像）"
 cd "$PROJECT_DIR"
 bash "$FLUTTER_DIR/bin/flutter" pub get
