@@ -1,0 +1,56 @@
+[
+    {
+        "code": "yetvplus",
+        "name": "YETVPLUS",
+        "desc": "自建影视资源网站",
+        "icon": "./ico/yetvplus.png",
+        "url": "app/yetvplus.apk",
+        "version": "3.1.6",
+        "size": "12.6MB",
+        "updateDate": "2026-07-16"
+    },
+    {
+        "code": "freenote",
+        "name": "freenote",
+        "desc": "旧版酷狗音乐歌曲下载解锁app",
+        "icon": "./ico/freenote.png",
+        "url": "https://v4.gh-proxy.com/https://github.com/yegaoteng/apkpo/releases/download/ghhh/freenote.apk",
+        "backup_url": "https://ghfast.top/https://github.com/yegaoteng/apkpo/releases/download/ghhh/freenote.apk",
+        "version": "1.2.0",
+        "size": "4.10MB",
+        "updateDate": "2026-07-16"
+    },
+    {
+        "code": "kggnb",
+        "name": "酷狗概念版5.0.1",
+        "desc": "酷狗概念版旧版，每日免费领svip",
+        "icon": "./ico/kggnb.png",
+        "url": "https://v4.gh-proxy.com/https://github.com/yegaoteng/apkpo/releases/download/ghhh/kggnb.apk",
+        "backup_url": "https://ghfast.top/https://github.com/yegaoteng/apkpo/releases/download/ghhh/kggnb.apk",
+        "version": "5.0.1",
+        "size": "111.8MB",
+        "updateDate": "2026-07-16"
+    },
+    {
+        "code": "tqm",
+        "name": "提取喵",
+        "desc": "支持各平台的视频无水印解析下载(包括封面)",
+        "icon": "./ico/tqm.png",
+        "url": "https://v4.gh-proxy.com/https://github.com/yegaoteng/apkpo/releases/download/ghhh/tqm.apk",
+        "backup_url": "https://ghfast.top/https://github.com/yegaoteng/apkpo/releases/download/ghhh/tqm.apk",
+        "version": "1.0.0",
+        "size": "9.4MB",
+        "updateDate": "2026-07-16"
+    },
+    {
+        "code": "clash",
+        "name": "clash",
+        "desc": "vpn(需自建)",
+        "icon": "./ico/clash.png",
+        "url": "https://v4.gh-proxy.com/https://github.com/yegaoteng/app/releases/download/app/Clash.Meta.for.Android_2.11.30.Meta.apk",
+        "backup_url": "https://ghfast.top/https://github.com/yegaoteng/app/releases/download/app/Clash.Meta.for.Android_2.11.30.Meta.apk",
+        "version": "2.11.30",
+        "size": "42MB",
+        "updateDate": "2026-07-24"
+    }
+]

@@ -1,0 +1,153 @@
+name: Build Android APK
+
+# 推送到 main/master 或打 v* 标签即自动构建；也支持手动触发。
+on:
+  push:
+    branches: [main, master]
+    tags: ['v*']
+  pull_request:
+    branches: [main, master]
+  workflow_dispatch:
+    inputs:
+      use_mirror:
+        description: 'Gradle 发行包与依赖走国内镜像站（境外 runner 默认关闭更快）'
+        type: boolean
+        default: false
+
+permissions:
+  contents: write
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    name: Flutter release APK
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+
+    steps:
+      - name: 检出代码
+        uses: actions/checkout@v4
+
+      - name: 校验数据源 JSON
+        run: |
+          python3 - <<'PY'
+          import json
+          d = json.load(open('gj.json', encoding='utf-8'))
+          assert isinstance(d, list) and len(d) > 0, 'gj.json 应为非空数组'
+          for a in d:
+              assert all(k in a for k in ('code', 'name', 'icon', 'url', 'version')), a
+          print(f'gj.json OK: {len(d)} apps')
+          PY
+
+      - name: 安装 JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+          cache: gradle
+
+      - name: 安装 Flutter（stable）
+        uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          cache: true
+
+      - name: 生成 Android 工程骨架并恢复定制源码
+        # 仓库只带业务源码与 Android 补丁（settings.gradle.kts / gradlew /
+        # gradle-wrapper.jar / LaunchTheme 等由 flutter create 提供），
+        # 所以 CI 里先生成骨架，再把仓库文件覆盖回去。
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          BK="$RUNNER_TEMP/xinfan_src"
+          rm -rf "$BK" && mkdir -p "$BK"
+
+          # 先完整备份仓库内容（含 .github、lib、assets、pubspec、Android 补丁）
+          tar --exclude=.git --exclude=build --exclude=.dart_tool \
+              -cf - . | (cd "$BK" && tar -xf -)
+
+          flutter create --org com.xinfan --project-name xinfan_store \
+              --platforms android --overwrite .
+
+          # 本次 Flutter 生成的 wrapper 版本与 AGP 一定配套，优先用它，
+          # 避免仓库里预置的 gradle-wrapper.properties 版本号和模板不匹配。
+          cp android/gradle/wrapper/gradle-wrapper.properties \
+              "$RUNNER_TEMP/wrapper.properties"
+
+          # 恢复定制源码（备份覆盖 flutter create 生成的模板文件）
+          cp -a "$BK"/. .
+
+          # 还原配套 wrapper + 清理模板按 org.project_name 生成的默认 MainActivity
+          cp "$RUNNER_TEMP/wrapper.properties" \
+              android/gradle/wrapper/gradle-wrapper.properties
+          find android/app/src/main/kotlin -name 'MainActivity.kt' \
+              ! -path '*/com/xinfan/store/*' -delete 2>/dev/null || true
+
+          echo "--- 最终工程结构 ---"
+          ls android/gradle/wrapper/
+          cat android/gradle/wrapper/gradle-wrapper.properties
+
+      - name: 切换到国内镜像站（可选）
+        # GitHub 托管 runner 在境外，默认用官方源更快；手动触发时勾选
+        # use_mirror 才切镜像。复用 Termux 脚本里的幂等注入脚本。
+        if: ${{ inputs.use_mirror == true }}
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          # 把镜像仓库注入 settings.gradle.kts 的 repositories 块（真正生效处）
+          python3 termux/patch_gradle_mirrors.py .
+          # 只替换发行包域名，保留 flutter create 生成的 Gradle 版本号
+          python3 - <<'PY'
+          import pathlib, re
+          p = pathlib.Path('android/gradle/wrapper/gradle-wrapper.properties')
+          s = p.read_text(encoding='utf-8')
+          new = re.sub(
+              r'https\\://services\.gradle\.org/distributions/',
+              lambda m: 'https\\://repo.huaweicloud.com/gradle/',
+              s)
+          p.write_text(new, encoding='utf-8')
+          print(new.strip())
+          PY
+
+      - name: 接受 Android SDK 许可
+        shell: bash
+        run: |
+          yes | sdkmanager --licenses > /dev/null 2>&1 || true
+          flutter --version
+
+      - name: 拉取依赖
+        # runner 在境外，直接用官方 Pub 源，不设国内 PUB_HOSTED_URL
+        shell: bash
+        run: bash -c "flutter pub get"
+
+      - name: 静态检查（不阻断构建）
+        continue-on-error: true
+        shell: bash
+        run: flutter analyze --no-fatal-infos --no-fatal-warnings
+
+      - name: 构建 release APK（按 ABI 分包）
+        shell: bash
+        run: |
+          bash -c "flutter build apk --release --split-per-abi"
+          echo "--- 产物 ---"
+          ls -lh build/app/outputs/flutter-apk/*.apk
+
+      - name: 上传 APK 构建产物
+        uses: actions/upload-artifact@v4
+        with:
+          name: xinfan-store-apk-${{ github.run_number }}
+          path: build/app/outputs/flutter-apk/*.apk
+          if-no-files-found: error
+          retention-days: 30
+
+      - name: 打标签时发布 Release
+        if: startsWith(github.ref, 'refs/tags/v')
+        uses: softprops/action-gh-release@v2
+        with:
+          generate_release_notes: true
+          files: |
+            build/app/outputs/flutter-apk/*.apk
+            gj.json

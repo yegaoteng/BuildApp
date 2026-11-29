@@ -1,0 +1,35 @@
+// ~/.gradle/init.gradle —— 全局 Gradle 仓库镜像（由 build_termux.sh 自动安装）
+// 对所有项目生效：依赖、插件、AGP/Kotlin 插件全部优先走国内镜像站。
+
+def mirrorRepos = { handler, boolean withPluginPortal = true ->
+    handler.maven { url 'https://maven.aliyun.com/repository/google' }
+    handler.maven { url 'https://maven.aliyun.com/repository/public' }
+    handler.maven { url 'https://maven.aliyun.com/repository/gradle-plugin' }
+    handler.maven { url 'https://maven.aliyun.com/repository/central' }
+    handler.maven { url 'https://repo.huaweicloud.com/repository/maven/' }
+    handler.maven { url 'https://mirrors.cloud.tencent.com/nexus/repository/maven-public/' }
+    handler.google()
+    handler.mavenCentral()
+    // dependencyResolutionManagement 里不允许 gradlePluginPortal()，按需跳过
+    if (withPluginPortal) handler.gradlePluginPortal()
+}
+
+allprojects {
+    buildscript {
+        repositories { mirrorRepos(delegate) }
+    }
+    repositories { mirrorRepos(delegate) }
+}
+
+settingsEvaluated { settings ->
+    settings.pluginManagement {
+        repositories { mirrorRepos(delegate) }
+    }
+    try {
+        settings.dependencyResolutionManagement {
+            repositories { mirrorRepos(delegate, false) }
+        }
+    } catch (ignored) {
+        // 老版本 Gradle 没有 dependencyResolutionManagement，忽略
+    }
+}

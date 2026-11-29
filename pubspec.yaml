@@ -1,0 +1,33 @@
+name: xinfan_store
+description: "新帆应用商店 · Flutter 原生应用商店"
+publish_to: 'none'
+version: 1.0.0+100
+
+environment:
+  sdk: '>=3.4.0 <4.0.0'
+
+dependencies:
+  flutter:
+    sdk: flutter
+
+  # 支持 Range 断点续传 / 流式下载 / 主备线路切换
+  dio: ^5.7.0
+  # 静默 WebView 解析落地页的临时签名下载链接
+  flutter_inappwebview: ^6.1.5
+  # APK 落盘目录
+  path_provider: ^2.1.4
+  path: ^1.9.0
+  # open_url = true 时在浏览器打开；检查更新跳转
+  url_launcher: ^6.3.1
+  # 关于页读取本应用版本
+  package_info_plus: ^8.1.0
+  # 下载任务元数据持久化（跨启动中继下载）
+  shared_preferences: ^2.3.0
+
+dev_dependencies:
+  flutter_lints: ^4.0.0
+
+flutter:
+  uses-material-design: true
+  assets:
+    - assets/
