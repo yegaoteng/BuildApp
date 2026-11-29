@@ -202,7 +202,7 @@ CI 里不复制 `termux/init.gradle`，避免与 Flutter 模板的 `repositories
 
 ## 七、构建日志排坑（对应 Actions 报错截图）
 
-日志里前后出现过**三批**报错，别混在一起看：
+日志里前后出现过**四批**报错，别混在一起看：
 
 **① `44 issues found` + `Process completed with exit code 1`（analyze 步骤）**
 不是致命错误。全是 `flutter create` 生成的 `test/widget_test.dart`：它 import
@@ -261,6 +261,27 @@ Gradle 配置阶段评估这个子项目时 AGP 9 直接判错（AGP 8 只是警
 
 > 想从根源上解掉，也可以把 `flutter_inappwebview` 升到已修复该行的新版本，
 > 补丁脚本会自动检测不到旧配置并跳过，两者不冲突。
+
+**④ `compileFlutterBuildRelease` 失败 / `Member not found: 'CancelToken.isCancelled'`**
+AGP 与插件都过了，Gradle 跑到 `kernel_snapshot_program` 编译时挂，唯一 Error：
+
+```
+lib/services/download_manager.dart:360:2:
+  Error: Member not found: 'CancelToken.isCancelled'.
+  if (CancelToken.isCancelled(e) || ...
+```
+
+根因：Dio 5.x 的 `CancelToken` 只有实例 getter `isCancelled`，**没有**
+「传异常对象进去判取消」的静态方法；这行是当初按老写法随手写的，前面几轮
+构建都卡在 Gradle 配置阶段，没走到 Dart 编译，所以到这轮才暴露。
+
+→ 已修：改用 `e.type == DioExceptionType.cancel` 判断暂停/取消，
+通用 `catch` 分支也把 `canceled` 状态一并 return，避免取消任务时误切备用线路。
+
+> 日志里的 `Checking the license for package CMake 3.22.1`、
+> `Target kernel_snapshot_program failed`、`Install CMake ... finished` 都是同一
+> 次 Flutter 编译过程的前置输出，**不是**失败原因；`Note: ... deprecated / unchecked`
+> 是 Kotlin 编译警告，也不阻断。真正致命的只有那一行 Dart Error。
 
 **其余一行都不用管**：`pyncode module is deprecated`、`actions/checkout@v4`
 Node.js 20 弃用警告、`git config --local ... extraheader` 的清理输出、

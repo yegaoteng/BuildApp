@@ -357,8 +357,11 @@ class DownloadManager extends ChangeNotifier {
         }
         return; // 暂停 / 取消
       } on DioException catch (e) {
-        if (CancelToken.isCancelled(e) ||
-            t.status == DownloadStatus.paused) {
+        // Dio 5.x 的取消令牌没有「传入异常对象判取消」的静态方法；
+        // 暂停 / 取消触发的异常用 type == DioExceptionType.cancel 判断。
+        if (e.type == DioExceptionType.cancel ||
+            t.status == DownloadStatus.paused ||
+            t.status == DownloadStatus.canceled) {
           return;
         }
         if (i + 1 < candidates.length) {
@@ -368,7 +371,10 @@ class DownloadManager extends ChangeNotifier {
         _fail(t, '下载失败：${e.message ?? e.type.name}');
         return;
       } catch (e) {
-        if (t.status == DownloadStatus.paused) return;
+        if (t.status == DownloadStatus.paused ||
+            t.status == DownloadStatus.canceled) {
+          return;
+        }
         if (i + 1 < candidates.length) {
           continue;
         }
